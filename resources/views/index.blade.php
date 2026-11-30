@@ -235,17 +235,18 @@
     <section id="quiz-banner" class="container my-5">
         <div class="quiz-banner">
             <div class="row align-items-center">
-                <div class="col-lg-7 mb-4 mb-lg-0">
+                <div class="col-lg-7 mb-4 mb-lg-0 quiz-copy">
                     <h3 class="quiz-title">¡DESCUBRE TU DULCE IDEAL!</h3>
                     <p class="quiz-text">
-                        Haz nuestro cuestionario para encontrar el postre que mejor se adapta a ti.
+                        Explora nuestro catálogo de postres artesanales y encuentra algo delicioso para disfrutar o compartir.
                     </p>
-                    <a href="#" class="btn btn-quiz">Empezar Prueba</a>
+                    <a href="{{ route('catalogo') }}" class="btn btn-quiz">Ver catálogo</a>
                 </div>
-                <div class="col-lg-5 text-center text-lg-end">
-                    <div class="p-3 d-inline-block text-center placeholder-3d">
-                        <i class="bi bi-magic fs-2 placeholder-3d-icon"></i>
-                        <p class="m-0 mt-1 small fw-semibold placeholder-3d-text">[ Área reservada para Elemento 3D / Detalle ]</p>
+                <div class="col-lg-5 text-center text-lg-end quiz-3d-column">
+                    <div id="champana-3d-stage" class="quiz-3d-stage"
+                        data-model-url="{{ asset('models/Champaña.glb') }}" role="img"
+                        aria-label="Botella de champaña en 3D">
+                        <canvas id="champana-3d-canvas" aria-hidden="true"></canvas>
                     </div>
                 </div>
             </div>
@@ -425,6 +426,7 @@
         window.AZUCAR_WHATSAPP_HORARIO_DOMINGO = @json(config('whatsapp.horarios.domingo'));
     </script>
     <script src="{{ asset('js/script.js') }}"></script>
+    <script src="{{ asset('js/champana-3d.js') }}"></script>
     <script src="{{ asset('js/carrito.js') }}"></script>
 </body>
 

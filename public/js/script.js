@@ -39,6 +39,7 @@ function init3DScene() {
     if (typeof THREE === 'undefined' || typeof gsap === 'undefined') return;
 
     const isMobile = window.innerWidth < 768;
+    const isHeroDesktop = window.innerWidth >= 992;
 
     // ==========================================
     // ⚙️ CONFIGURACIÓN DE TAMAÑO Y POSICIÓN
@@ -62,7 +63,7 @@ function init3DScene() {
     } : {
         // CONFIGURACIÓN PARA ESCRITORIO (Pantallas grandes)
         scale: {
-            hero: 2.4,       
+            hero: isHeroDesktop ? 2.6 : 2.4,
             destacados: 4.5, 
             nosotros: 1.9,   
             reseñas: 4.5     
@@ -123,8 +124,12 @@ function init3DScene() {
 
             // Estado Inicial (Hero) aplicando la configuración definida arriba
             cakeGroup.scale.set(CONFIG.scale.hero, CONFIG.scale.hero, CONFIG.scale.hero);
-            cakeGroup.position.set(CONFIG.position.heroX, CONFIG.position.heroY, 0);
-            tiltGroup.rotation.set(0.22, 0, 0);
+            cakeGroup.position.set(
+                CONFIG.position.heroX + (isHeroDesktop ? 0.35 : 0),
+                CONFIG.position.heroY + (isHeroDesktop ? -0.25 : 0),
+                isHeroDesktop ? 0.65 : 0
+            );
+            tiltGroup.rotation.set(isHeroDesktop ? 0.3 : 0.22, 0, 0);
 
             setupScrollAnimations(cakeGroup, tiltGroup);
         }, undefined, () => {
