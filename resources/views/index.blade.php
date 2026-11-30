@@ -235,14 +235,14 @@
     <section id="quiz-banner" class="container my-5">
         <div class="quiz-banner">
             <div class="row align-items-center">
-                <div class="col-lg-7 mb-4 mb-lg-0 quiz-copy">
+                <div class="col-lg-7 col-xl-6 mb-4 mb-lg-0 quiz-copy">
                     <h3 class="quiz-title">¡DESCUBRE TU DULCE IDEAL!</h3>
                     <p class="quiz-text">
                         Explora nuestro catálogo de postres artesanales y encuentra algo delicioso para disfrutar o compartir.
                     </p>
                     <a href="{{ route('catalogo') }}" class="btn btn-quiz">Ver catálogo</a>
                 </div>
-                <div class="col-lg-5 text-center text-lg-end quiz-3d-column">
+                <div class="col-lg-5 col-xl-6 text-center text-lg-end quiz-3d-column">
                     <div id="champana-3d-stage" class="quiz-3d-stage"
                         data-model-url="{{ asset('models/Champaña.glb') }}" role="img"
                         aria-label="Botella de champaña en 3D">

@@ -228,7 +228,7 @@
     border-radius: var(--radius-lg);
     padding: 45px;
     position: relative;
-    overflow: hidden;
+    overflow: visible;
     box-shadow: var(--shadow-md);
 }
 
@@ -281,17 +281,17 @@
     position: relative;
     width: min(100%, 440px);
     height: 250px;
-    margin-left: auto;
+    margin: 0;
     overflow: visible;
 }
 
 #champana-3d-canvas {
     position: absolute;
-    top: -45px;
-    right: -24px;
+    top: -80px;
+    right: -12px;
     display: block;
-    width: calc(100% + 48px);
-    height: calc(100% + 90px);
+    width: calc(100% + 24px);
+    height: calc(100% + 120px);
     pointer-events: none;
 }
 
@@ -454,13 +454,13 @@ footer {
 
     #champana-3d-canvas {
         top: -24px;
-        right: -12px;
-        width: calc(100% + 24px);
+        right: 0;
+        width: 100%;
         height: calc(100% + 48px);
     }
 }
 
-@media (min-width: 769px) and (max-width: 991.98px) {
+@media (min-width: 768px) and (max-width: 991.98px) {
     .hero-section {
         padding: 52px 0 68px;
     }
@@ -483,8 +483,8 @@ footer {
 
     #champana-3d-canvas {
         top: -24px;
-        right: -12px;
-        width: calc(100% + 24px);
+        right: 0;
+        width: 100%;
         height: calc(100% + 48px);
     }
 }

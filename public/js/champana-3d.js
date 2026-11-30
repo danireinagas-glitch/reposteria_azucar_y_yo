@@ -39,11 +39,14 @@ document.addEventListener('DOMContentLoaded', () => {
     rimLight.position.set(0, 4, -4);
     scene.add(rimLight);
 
-    const rotatingGroup = new THREE.Group();
-    scene.add(rotatingGroup);
+    const turntableGroup = new THREE.Group();
+    scene.add(turntableGroup);
 
-    const bottleGroup = new THREE.Group();
-    rotatingGroup.add(bottleGroup);
+    const bottleTiltGroup = new THREE.Group();
+    scene.add(bottleTiltGroup);
+
+    const bottleSpinGroup = new THREE.Group();
+    bottleTiltGroup.add(bottleSpinGroup);
 
     const standMaterial = new THREE.MeshStandardMaterial({
         color: 0x56306c,
@@ -55,7 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
         standMaterial
     );
     stand.position.y = -0.04;
-    rotatingGroup.add(stand);
+    turntableGroup.add(stand);
 
     const trim = new THREE.Mesh(
         new THREE.TorusGeometry(0.51, 0.012, 8, 48),
@@ -67,7 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
     );
     trim.rotation.x = Math.PI / 2;
     trim.position.y = -0.035;
-    rotatingGroup.add(trim);
+    turntableGroup.add(trim);
 
     const resizeRenderer = () => {
         const bounds = canvas.getBoundingClientRect();
@@ -85,12 +88,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const loader = new THREE.GLTFLoader();
     loader.load(stage.dataset.modelUrl, (gltf) => {
         const model = gltf.scene;
-        model.rotation.x = -Math.PI / 2;
+        model.rotation.x = Math.PI / 2;
         model.updateMatrixWorld(true);
 
         let bounds = new THREE.Box3().setFromObject(model);
         const size = bounds.getSize(new THREE.Vector3());
-        const modelHeight = window.innerWidth >= 992 ? 2.7 : 2.55;
+        const modelHeight = window.innerWidth >= 1200 ? 2.7 : 2.55;
         model.scale.setScalar(modelHeight / size.y);
         model.updateMatrixWorld(true);
 
@@ -110,13 +113,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 material.needsUpdate = true;
             });
         });
-        bottleGroup.add(model);
+        bottleSpinGroup.add(model);
 
         const clock = new THREE.Clock();
         const animate = () => {
             const elapsed = clock.getElapsedTime();
-            rotatingGroup.rotation.y = elapsed * 0.24;
-            bottleGroup.rotation.z = -0.35 + Math.sin(elapsed * 0.7) * 0.015;
+            turntableGroup.rotation.y = elapsed * 0.24;
+            bottleTiltGroup.rotation.z = -0.12;
+            bottleSpinGroup.rotation.y = elapsed * 0.24;
             renderer.render(scene, camera);
             requestAnimationFrame(animate);
         };
