@@ -361,7 +361,12 @@
                         <span>Recibido</span>
                         <span>Bs. {{ number_format((float) $orden->pago_recibido, 2) }}</span>
                     </div>
-                   
+                    @if ((float) $orden->pago_vuelto > 0)
+                        <div class="fila">
+                            <span>VUELTO</span>
+                            <span>Bs. {{ number_format((float) $orden->pago_vuelto, 2) }}</span>
+                        </div>
+                    @endif
                 @endif
             </div>
 

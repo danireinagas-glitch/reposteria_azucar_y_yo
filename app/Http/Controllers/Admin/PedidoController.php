@@ -10,14 +10,16 @@ use App\Http\Requests\Admin\Pedidos\UpdatePedidoStatusRequest;
 use App\Models\Pedido;
 use App\Models\Product;
 use App\Models\User;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class PedidoController extends Controller
@@ -46,7 +48,7 @@ class PedidoController extends Controller
      | Cada pestaña muestra únicamente los pedidos de su responsable.
      |--------------------------------------------------------------------*/
 
-    public function index(Request $request, PedidoBusinessRules $businessRules): \Illuminate\Contracts\View\View
+    public function index(Request $request, PedidoBusinessRules $businessRules): View
     {
         $request->validate([
             'periodo' => ['nullable', 'in:activos,semana_actual,semana_anterior,proximos,historial,todos,personalizado'],
@@ -93,7 +95,7 @@ class PedidoController extends Controller
         ]);
     }
 
-    public function personalizados(Request $request): \Illuminate\Contracts\View\View
+    public function personalizados(Request $request): View
     {
         $request->validate([
             'estado' => ['nullable', 'in:'.implode(',', array_keys(Pedido::ESTADOS))],
@@ -443,7 +445,7 @@ class PedidoController extends Controller
             'listos' => (clone $activos)->where('estado', Pedido::ESTADO_LISTO)->count(),
             'hoy' => (clone $activos)->whereDate('fecha_entrega', today())->count(),
             'dia_pico' => $diaPico?->fecha_entrega
-                ? \Illuminate\Support\Carbon::parse($diaPico->fecha_entrega)->format('d/m/Y')
+                ? Carbon::parse($diaPico->fecha_entrega)->format('d/m/Y')
                 : 'Sin pedidos',
             'conteo_dia_pico' => (int) ($diaPico->total ?? 0),
             'responsable_pico' => $responsablePico?->user?->name ?? 'Sin pedidos',
@@ -451,7 +453,7 @@ class PedidoController extends Controller
         ];
     }
 
-    public function show(Pedido $pedido, PedidoBusinessRules $businessRules): \Illuminate\Contracts\View\View
+    public function show(Pedido $pedido, PedidoBusinessRules $businessRules): View
     {
         $businessRules->authorizeView(Auth::user(), $pedido);
 
@@ -462,7 +464,7 @@ class PedidoController extends Controller
         ]);
     }
 
-    public function imagenReferencia(Pedido $pedido, PedidoBusinessRules $businessRules): BinaryFileResponse
+    public function imagenReferencia(Pedido $pedido, PedidoBusinessRules $businessRules): StreamedResponse
     {
         $businessRules->authorizeView(Auth::user(), $pedido);
 
@@ -473,12 +475,12 @@ class PedidoController extends Controller
             404
         );
 
-        $absolutePath = Storage::disk(config('images.private_disk'))->path($imagePath);
-        abort_unless(is_file($absolutePath), 404);
+        $disk = Storage::disk(config('images.private_disk'));
+        abort_unless($disk->exists($imagePath), 404);
 
-        return response()->file($absolutePath, [
+        return $disk->response($imagePath, basename($imagePath), [
             'Cache-Control' => 'private, max-age=3600',
-            'Content-Type' => match (strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION))) {
+            'Content-Type' => match (strtolower(pathinfo($imagePath, PATHINFO_EXTENSION))) {
                 'jpg', 'jpeg' => 'image/jpeg',
                 'png' => 'image/png',
                 'webp' => 'image/webp',
@@ -491,7 +493,7 @@ class PedidoController extends Controller
      | Alta y edición
      |--------------------------------------------------------------------*/
 
-    public function create(Request $request, PedidoBusinessRules $businessRules): \Illuminate\Contracts\View\View
+    public function create(Request $request, PedidoBusinessRules $businessRules): View
     {
         $businessRules->authorizeCreate(Auth::user());
         $request->validate([
@@ -527,6 +529,9 @@ class PedidoController extends Controller
             config('images.order_reference_directory'),
             config('images.private_disk')
         );
+        if ($referenceImage && (! is_string($storedImagePath) || $storedImagePath === '')) {
+            throw new \RuntimeException('No se pudo guardar la imagen de referencia del pedido.');
+        }
         if ($storedImagePath) {
             $data['imagen_referencia'] = $storedImagePath;
         }
@@ -535,7 +540,7 @@ class PedidoController extends Controller
             $pedido = $businessRules->create(Auth::user(), $data);
         } catch (Throwable $exception) {
             if ($storedImagePath) {
-                Storage::disk(config('images.private_disk'))->delete($storedImagePath);
+                $this->cleanupFailedReferenceImage($storedImagePath);
             }
 
             throw $exception;
@@ -556,7 +561,7 @@ class PedidoController extends Controller
             ->with('success', 'Pedido '.$pedido->codigo.' registrado correctamente.');
     }
 
-    public function edit(Request $request, Pedido $pedido, PedidoBusinessRules $businessRules): \Illuminate\Contracts\View\View
+    public function edit(Request $request, Pedido $pedido, PedidoBusinessRules $businessRules): View
     {
         $businessRules->authorizeUpdate(Auth::user(), $pedido);
 
@@ -575,8 +580,7 @@ class PedidoController extends Controller
         UpdatePedidoRequest $request,
         Pedido $pedido,
         PedidoBusinessRules $businessRules
-    )
-    {
+    ) {
         $data = $request->validated();
         $referenceImage = $data['imagen_referencia'] ?? null;
         $removeReferenceImage = (bool) ($data['quitar_imagen_referencia'] ?? false);
@@ -587,6 +591,9 @@ class PedidoController extends Controller
             config('images.order_reference_directory'),
             config('images.private_disk')
         );
+        if ($referenceImage && (! is_string($storedImagePath) || $storedImagePath === '')) {
+            throw new \RuntimeException('No se pudo guardar la imagen de referencia del pedido.');
+        }
         if ($storedImagePath) {
             $data['imagen_referencia'] = $storedImagePath;
         } elseif ($removeReferenceImage) {
@@ -597,7 +604,7 @@ class PedidoController extends Controller
             $pedido = $businessRules->update(Auth::user(), $pedido, $data);
         } catch (Throwable $exception) {
             if ($storedImagePath) {
-                Storage::disk(config('images.private_disk'))->delete($storedImagePath);
+                $this->cleanupFailedReferenceImage($storedImagePath);
             }
 
             throw $exception;
@@ -631,8 +638,7 @@ class PedidoController extends Controller
         UpdatePedidoStatusRequest $request,
         Pedido $pedido,
         PedidoBusinessRules $businessRules
-    ): RedirectResponse
-    {
+    ): RedirectResponse {
         $pedido = $businessRules->updateStatus(Auth::user(), $pedido, $request->validated('estado'));
 
         $this->sincronizarConGoogle($pedido, notificar: false);
@@ -671,4 +677,14 @@ class PedidoController extends Controller
         app(CalendarController::class)->sincronizarPedido($pedido);
     }
 
+    private function cleanupFailedReferenceImage(string $path): void
+    {
+        try {
+            if (! Storage::disk(config('images.private_disk'))->delete($path)) {
+                report(new \RuntimeException('No se pudo limpiar la imagen de referencia tras fallar el pedido.'));
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
 }

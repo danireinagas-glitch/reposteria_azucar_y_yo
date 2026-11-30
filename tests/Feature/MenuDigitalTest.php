@@ -8,8 +8,12 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -138,7 +142,74 @@ class MenuDigitalTest extends TestCase
             ->assertOk()
             ->assertSee($imageUrl, false);
 
+        $this->get(route('product-images.show', 'imagen-inexistente.jpg'))
+            ->assertNotFound();
+
         $this->get('/menu/datos')->assertNotFound();
+    }
+
+    public function test_product_image_upload_is_saved_and_served_from_the_public_disk(): void
+    {
+        $this->setUpAdmin();
+        Storage::fake('public');
+        $category = Category::create(['slug' => 'tortas', 'nombre' => 'Tortas']);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.productos.store'), [
+                'nombre' => 'Torta con imagen',
+                'descripcion' => 'Torta de prueba',
+                'precio' => 25,
+                'stock' => 3,
+                'category_id' => $category->id,
+                'imagen' => UploadedFile::fake()->image('torta.jpg'),
+            ])
+            ->assertRedirect(route('admin.productos.index'));
+
+        $product = Product::query()->where('nombre', 'Torta con imagen')->sole();
+        $this->assertStringStartsWith('storage/productos/', $product->imagen);
+        $path = substr($product->imagen, strlen('storage/'));
+        Storage::disk('public')->assertExists($path);
+
+        $this->get(route('product-images.show', basename($path)))->assertOk();
+    }
+
+    public function test_failed_product_image_replacement_keeps_the_existing_image(): void
+    {
+        $this->setUpAdmin();
+        Storage::fake('public');
+        $oldPath = 'productos/imagen-existente.jpg';
+        Storage::disk('public')->put($oldPath, 'imagen existente');
+        $oldAbsolutePath = Storage::disk('public')->path($oldPath);
+        $product = $this->product(['imagen' => 'storage/'.$oldPath]);
+        $blockingRoot = tempnam(sys_get_temp_dir(), 'public-storage-blocker');
+        $this->assertIsString($blockingRoot);
+
+        try {
+            config([
+                'filesystems.disks.public.root' => $blockingRoot,
+                'filesystems.disks.public.throw' => true,
+            ]);
+            Storage::forgetDisk('public');
+
+            $this->actingAs($this->admin)
+                ->put(route('admin.productos.update', $product), [
+                    'nombre' => $product->nombre,
+                    'descripcion' => $product->descripcion,
+                    'precio' => $product->precio,
+                    'stock' => $product->stock,
+                    'category_id' => $product->category_id,
+                    'imagen' => UploadedFile::fake()->image('nueva.jpg'),
+                ])
+                ->assertInternalServerError();
+
+            $this->assertFileExists($oldAbsolutePath);
+            $this->assertSame('storage/'.$oldPath, $product->fresh()->imagen);
+        } finally {
+            Storage::forgetDisk('public');
+            if (is_file($blockingRoot)) {
+                unlink($blockingRoot);
+            }
+        }
     }
 
     public function test_admin_can_manage_visibility_and_open_menu_management_screen(): void
@@ -539,7 +610,7 @@ class MenuDigitalTest extends TestCase
 
     public function test_database_seeder_does_not_create_demo_categories_or_products(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $this->assertDatabaseCount('categories', 0);
         $this->assertDatabaseCount('products', 0);
@@ -948,7 +1019,7 @@ class MenuDigitalTest extends TestCase
 
         $migration = require database_path('migrations/2026_11_11_120000_rename_sales_tables_and_drop_saved_recipes.php');
         $migration->down();
-        \Illuminate\Support\Facades\DB::table('recetas_guardadas')->insert([
+        DB::table('recetas_guardadas')->insert([
             'meal_id' => 'test-meal',
             'nombre' => 'Receta que se elimina',
             'created_at' => now(),
@@ -958,16 +1029,16 @@ class MenuDigitalTest extends TestCase
 
         $this->assertDatabaseHas('ventas', ['id' => $sale->id, 'cliente_nombre' => 'Venta existente']);
         $this->assertDatabaseHas('venta_items', ['order_id' => $sale->id, 'nombre_producto' => 'Producto existente']);
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('recetas_guardadas'));
+        $this->assertFalse(Schema::hasTable('recetas_guardadas'));
     }
 
     public function test_sales_schema_uses_spanish_tables_and_saved_recipes_table_is_removed(): void
     {
         $this->assertDatabaseCount('ventas', 0);
         $this->assertDatabaseCount('venta_items', 0);
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('orders'));
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('order_items'));
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('recetas_guardadas'));
+        $this->assertFalse(Schema::hasTable('orders'));
+        $this->assertFalse(Schema::hasTable('order_items'));
+        $this->assertFalse(Schema::hasTable('recetas_guardadas'));
     }
 
     public function test_admin_layout_shows_global_toast_and_confirmation_dialog(): void

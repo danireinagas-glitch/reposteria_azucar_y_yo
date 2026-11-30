@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use RuntimeException;
 
 class ProductController extends Controller
 {
@@ -94,10 +96,7 @@ class ProductController extends Controller
         $data['en_menu_digital'] = false;
 
         if ($request->hasFile('imagen')) {
-            $path = $request->file('imagen')->store(
-                config('images.product_directory'),
-                config('images.public_disk')
-            );
+            $path = $this->storeProductImage($request->file('imagen'));
             $data['imagen'] = 'storage/'.$path;
         }
 
@@ -126,16 +125,17 @@ class ProductController extends Controller
             'imagen' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:2048'],
         ]);
 
+        $previousImage = null;
         if ($request->hasFile('imagen')) {
-            $this->deletePublicImage($producto->imagen);
-            $path = $request->file('imagen')->store(
-                config('images.product_directory'),
-                config('images.public_disk')
-            );
+            $previousImage = $producto->imagen;
+            $path = $this->storeProductImage($request->file('imagen'));
             $data['imagen'] = 'storage/'.$path;
         }
 
         $producto->update($data);
+        if ($previousImage !== null) {
+            $this->deletePublicImage($previousImage);
+        }
 
         return redirect()->route('admin.productos.index')->with('success', 'Producto actualizado correctamente.');
     }
@@ -235,6 +235,20 @@ class ProductController extends Controller
         if (str_starts_with($relativePath, config('images.product_directory').'/')) {
             Storage::disk(config('images.public_disk'))->delete($relativePath);
         }
+    }
+
+    private function storeProductImage(UploadedFile $image): string
+    {
+        $path = $image->store(
+            config('images.product_directory'),
+            config('images.public_disk')
+        );
+
+        if (! is_string($path) || $path === '') {
+            throw new RuntimeException('No se pudo guardar la imagen del producto.');
+        }
+
+        return $path;
     }
 
     private function checkPermission(string $permission): void
