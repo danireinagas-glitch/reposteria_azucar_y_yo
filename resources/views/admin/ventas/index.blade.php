@@ -116,7 +116,7 @@
         <div class="col-lg-3 col-6">
             <div class="small-box bg-success">
                 <div class="inner">
-                    <h3>Bs. {{ number_format($metricas['ventas_semana'], 2) }}</h3>
+                    <h3>Bs. {{ number_format($metricas['ventas_periodo'], 2) }}</h3>
                     <p>Ventas completadas del periodo</p>
                 </div>
                 <div class="icon"><i class="fas fa-cash-register"></i></div>
@@ -125,7 +125,7 @@
         <div class="col-lg-3 col-6">
             <div class="small-box bg-info">
                 <div class="inner">
-                    <h3>{{ $metricas['cantidad_semana'] }}</h3>
+                    <h3>{{ $metricas['cantidad_periodo'] }}</h3>
                     <p>Ventas completadas</p>
                 </div>
                 <div class="icon"><i class="fas fa-receipt"></i></div>
@@ -206,7 +206,8 @@
                 </div>
                 <div class="col-md-2 mb-2">
                     <select name="periodo" class="form-control form-control-sm">
-                        <option value="semana_actual" @selected(($filtros['periodo'] ?? 'semana_actual') === 'semana_actual')>Esta semana</option>
+                        <option value="todo" @selected(($filtros['periodo'] ?? 'todo') === 'todo')>Todo el período</option>
+                        <option value="semana_actual" @selected(($filtros['periodo'] ?? '') === 'semana_actual')>Esta semana</option>
                         <option value="semana_anterior" @selected(($filtros['periodo'] ?? '') === 'semana_anterior')>Semana anterior</option>
                         <option value="mes_actual" @selected(($filtros['periodo'] ?? '') === 'mes_actual')>Este mes</option>
                         <option value="personalizado" @selected(($filtros['periodo'] ?? '') === 'personalizado')>Rango personalizado</option>

@@ -32,12 +32,12 @@
                         </select>
                     </div>
                     <div class="form-group col-lg-2 col-md-4">
-                        <label for="desde">Desde</label>
-                        <input class="form-control" type="date" id="desde" name="desde" value="{{ $filters['desde'] }}" required>
+                        <label for="desde">Desde (opcional)</label>
+                        <input class="form-control" type="date" id="desde" name="desde" value="{{ $filters['desde'] }}">
                     </div>
                     <div class="form-group col-lg-2 col-md-4">
-                        <label for="hasta">Hasta</label>
-                        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ $filters['hasta'] }}" required>
+                        <label for="hasta">Hasta (opcional)</label>
+                        <input class="form-control" type="date" id="hasta" name="hasta" value="{{ $filters['hasta'] }}">
                     </div>
                     @if ($supervisor)
                         <div class="form-group col-lg-3 col-md-6">
@@ -154,7 +154,7 @@
         <div class="card report-card">
             <div class="card-header border-0 d-flex align-items-center justify-content-between">
                 <h3 class="card-title font-weight-bold">{{ $type === 'ventas' ? 'Detalle de ventas' : 'Detalle de pedidos' }}</h3>
-                <span class="text-muted small">{{ $from->format('d/m/Y') }} al {{ $to->format('d/m/Y') }}</span>
+                <span class="text-muted small">{{ $periodLabel }}</span>
             </div>
             <div class="card-body table-responsive p-0">
                 <table class="table table-hover mb-0">

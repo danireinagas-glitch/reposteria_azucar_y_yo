@@ -27,7 +27,7 @@
     <div class="toolbar"><button type="button" onclick="window.print()">Imprimir / Guardar como PDF</button></div>
     <header class="header">
         <div><h1>Azúcar &amp; Yo</h1><div class="muted">Reporte de {{ $type === 'ventas' ? 'ventas' : 'pedidos' }}</div></div>
-        <div class="muted">Periodo: {{ $from->format('d/m/Y') }} — {{ $to->format('d/m/Y') }}<br>Generado: {{ now()->format('d/m/Y H:i') }}</div>
+        <div class="muted">Periodo: {{ $periodLabel }}<br>Generado: {{ now()->format('d/m/Y H:i') }}</div>
     </header>
     <section class="summary">
         <div class="summary-card">Registros encontrados<strong>{{ number_format($summary['count']) }}</strong></div>

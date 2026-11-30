@@ -47,8 +47,8 @@ class ReportesController extends Controller
 
         $productQuery = DB::table('venta_items as items')
             ->join('ventas', 'ventas.id', '=', 'items.order_id')
-            ->where('ventas.estado', Order::ESTADO_COMPLETADO)
-            ->whereBetween('ventas.created_at', [$from, $to]);
+            ->where('ventas.estado', Order::ESTADO_COMPLETADO);
+        $this->applyDateRange($productQuery, 'ventas.created_at', $from, $to);
         $this->applySalesScope($productQuery, $filters, $user, $supervisor);
         $products = $productQuery
             ->selectRaw('items.nombre_producto as name, SUM(items.cantidad) as units, SUM(items.precio * items.cantidad) as amount')
@@ -90,6 +90,7 @@ class ReportesController extends Controller
             'filters' => $filters,
             'from' => $from,
             'to' => $to,
+            'periodLabel' => $this->periodLabel($from, $to),
             'sales' => $sales,
             'orders' => $orders,
             'products' => $products,
@@ -142,7 +143,10 @@ class ReportesController extends Controller
                 ->orderByDesc('ventas.created_at')
                 ->orderByDesc('ventas.id');
 
-        $filename = 'azucar-y-yo-'.$filters['tipo'].'-'.$from->format('Ymd').'-'.$to->format('Ymd').'.csv';
+        $period = $from || $to
+            ? ($from ? $from->format('Ymd') : 'inicio').'-'.($to ? $to->format('Ymd') : 'hoy')
+            : 'todo-el-periodo';
+        $filename = 'azucar-y-yo-'.$filters['tipo'].'-'.$period.'.csv';
 
         return response()->streamDownload(function () use ($query, $filters): void {
             $output = fopen('php://output', 'wb');
@@ -196,6 +200,7 @@ class ReportesController extends Controller
             'filters' => $filters,
             'from' => $from,
             'to' => $to,
+            'periodLabel' => $this->periodLabel($from, $to),
             'type' => $type,
             'rows' => $query->limit(1000)->get(),
             'summary' => $type === 'pedidos'
@@ -214,9 +219,10 @@ class ReportesController extends Controller
     {
         $defaultType = $user->can('admin.ventas.ver') ? 'ventas' : 'pedidos';
         $requestedType = $request->input('tipo', $defaultType);
-        $allowedStatuses = $requestedType === 'pedidos'
-            ? array_keys(Pedido::ESTADOS)
-            : [Order::ESTADO_COMPLETADO, Order::ESTADO_CANCELADO];
+        $allowedStatuses = array_merge(
+            array_keys(Pedido::ESTADOS),
+            [Order::ESTADO_COMPLETADO, Order::ESTADO_CANCELADO]
+        );
         $validated = $request->validate([
             'tipo' => ['nullable', 'in:ventas,pedidos'],
             'desde' => ['nullable', 'date_format:Y-m-d'],
@@ -227,10 +233,16 @@ class ReportesController extends Controller
 
         return [
             'tipo' => $validated['tipo'] ?? ($user->can('admin.ventas.ver') ? 'ventas' : 'pedidos'),
-            'desde' => $validated['desde'] ?? today()->startOfMonth()->toDateString(),
-            'hasta' => $validated['hasta'] ?? today()->toDateString(),
+            'desde' => $validated['desde'] ?? null,
+            'hasta' => $validated['hasta'] ?? null,
             'empleado_id' => $validated['empleado_id'] ?? null,
-            'estado' => $validated['estado'] ?? null,
+            'estado' => in_array(
+                $validated['estado'] ?? null,
+                $requestedType === 'pedidos'
+                    ? array_keys(Pedido::ESTADOS)
+                    : [Order::ESTADO_COMPLETADO, Order::ESTADO_CANCELADO],
+                true
+            ) ? $validated['estado'] : null,
         ];
     }
 
@@ -242,21 +254,34 @@ class ReportesController extends Controller
         );
     }
 
-    /**
-     * @return array{0: Carbon, 1: Carbon}
-     */
+    /** @return array{0: ?Carbon, 1: ?Carbon} */
     private function dateRange(array $filters): array
     {
         return [
-            Carbon::createFromFormat('Y-m-d', $filters['desde'])->startOfDay(),
-            Carbon::createFromFormat('Y-m-d', $filters['hasta'])->endOfDay(),
+            $filters['desde'] ? Carbon::createFromFormat('Y-m-d', $filters['desde'])->startOfDay() : null,
+            $filters['hasta'] ? Carbon::createFromFormat('Y-m-d', $filters['hasta'])->endOfDay() : null,
         ];
     }
 
-    private function salesQuery(Carbon $from, Carbon $to, array $filters, User $user, bool $supervisor): EloquentBuilder
+    private function periodLabel(?Carbon $from, ?Carbon $to): string
     {
-        $query = Order::query()
-            ->whereBetween('ventas.created_at', [$from, $to]);
+        if (! $from && ! $to) {
+            return 'Todo el período';
+        }
+
+        if ($from && $to) {
+            return $from->format('d/m/Y').' al '.$to->format('d/m/Y');
+        }
+
+        return $from
+            ? 'Desde '.$from->format('d/m/Y')
+            : 'Hasta '.$to->format('d/m/Y');
+    }
+
+    private function salesQuery(?Carbon $from, ?Carbon $to, array $filters, User $user, bool $supervisor): EloquentBuilder
+    {
+        $query = Order::query();
+        $this->applyDateRange($query, 'ventas.created_at', $from, $to);
         $this->applySalesScope($query, $filters, $user, $supervisor);
 
         if ($filters['estado']) {
@@ -266,11 +291,15 @@ class ReportesController extends Controller
         return $query;
     }
 
-    private function ordersQuery(Carbon $from, Carbon $to, array $filters, User $user, bool $supervisor): EloquentBuilder
+    private function ordersQuery(?Carbon $from, ?Carbon $to, array $filters, User $user, bool $supervisor): EloquentBuilder
     {
-        $query = Pedido::query()
-            ->whereDate('fecha_entrega', '>=', $from->toDateString())
-            ->whereDate('fecha_entrega', '<=', $to->toDateString());
+        $query = Pedido::query();
+        if ($from) {
+            $query->whereDate('fecha_entrega', '>=', $from->toDateString());
+        }
+        if ($to) {
+            $query->whereDate('fecha_entrega', '<=', $to->toDateString());
+        }
 
         if (! $supervisor) {
             $query->where('user_id', $user->id);
@@ -283,6 +312,20 @@ class ReportesController extends Controller
         }
 
         return $query;
+    }
+
+    private function applyDateRange(
+        EloquentBuilder|QueryBuilder $query,
+        string $column,
+        ?Carbon $from,
+        ?Carbon $to
+    ): void {
+        if ($from) {
+            $query->where($column, '>=', $from);
+        }
+        if ($to) {
+            $query->where($column, '<=', $to);
+        }
     }
 
     private function applySalesScope(EloquentBuilder|QueryBuilder $query, array $filters, User $user, bool $supervisor): void

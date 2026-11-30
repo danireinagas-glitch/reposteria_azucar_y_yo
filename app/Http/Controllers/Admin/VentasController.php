@@ -34,7 +34,7 @@ class VentasController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'periodo' => ['nullable', 'in:semana_actual,semana_anterior,mes_actual,personalizado'],
+            'periodo' => ['nullable', 'in:todo,semana_actual,semana_anterior,mes_actual,personalizado'],
             'fecha' => ['nullable', 'date_format:Y-m-d'],
             'desde' => ['nullable', 'date_format:Y-m-d'],
             'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
@@ -363,7 +363,7 @@ if (! $esSupervisor) {
     }
 
     /**
-     * @return array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}
+     * @return array{0: ?\Illuminate\Support\Carbon, 1: ?\Illuminate\Support\Carbon}
      */
     private function rangoFechas(Request $request): array
     {
@@ -375,14 +375,14 @@ if (! $esSupervisor) {
 
         $hoy = today();
 
-        return match ($request->input('periodo', 'semana_actual')) {
+        return match ($request->input('periodo', 'todo')) {
             'semana_anterior' => [$hoy->copy()->subWeek()->startOfWeek(), $hoy->copy()->subWeek()->endOfWeek()],
             'mes_actual' => [$hoy->copy()->startOfMonth(), $hoy->copy()->endOfMonth()],
             'personalizado' => [
-                $request->filled('desde') ? \Illuminate\Support\Carbon::parse($request->input('desde'))->startOfDay() : $hoy->copy()->startOfWeek(),
-                $request->filled('hasta') ? \Illuminate\Support\Carbon::parse($request->input('hasta'))->endOfDay() : $hoy->copy()->endOfWeek(),
+                $request->filled('desde') ? \Illuminate\Support\Carbon::parse($request->input('desde'))->startOfDay() : null,
+                $request->filled('hasta') ? \Illuminate\Support\Carbon::parse($request->input('hasta'))->endOfDay() : null,
             ],
-            default => [$hoy->copy()->startOfWeek(), $hoy->copy()->endOfWeek()],
+            default => [null, null],
         };
     }
 
@@ -395,12 +395,17 @@ if (! $esSupervisor) {
         }
 
         [$desde, $hasta] = $this->rangoFechas($request);
-        $query->whereBetween('created_at', [$desde, $hasta]);
+        if ($desde) {
+            $query->where('created_at', '>=', $desde);
+        }
+        if ($hasta) {
+            $query->where('created_at', '<=', $hasta);
+        }
     }
 
     /**
      * @param  list<int>  $idsAdmin
-     * @return array{ventas_semana: float, cantidad_semana: int, producto_mas_vendido: string, cantidad_producto: int, mejor_empleado: string, ventas_mejor_empleado: float}
+     * @return array{ventas_periodo: float, cantidad_periodo: int, producto_mas_vendido: string, cantidad_producto: int, mejor_empleado: string, ventas_mejor_empleado: float}
      */
     private function metricas(
         Request $request,
@@ -410,9 +415,13 @@ if (! $esSupervisor) {
         array $idsAdmin
     ): array {
         [$desde, $hasta] = $this->rangoFechas($request);
-        $base = Order::query()
-            ->where('estado', Order::ESTADO_COMPLETADO)
-            ->whereBetween('created_at', [$desde, $hasta]);
+        $base = Order::query()->where('estado', Order::ESTADO_COMPLETADO);
+        if ($desde) {
+            $base->where('created_at', '>=', $desde);
+        }
+        if ($hasta) {
+            $base->where('created_at', '<=', $hasta);
+        }
 
         if (! $esSupervisor) {
             $base->where('user_id', $usuarioActual->id);
@@ -421,17 +430,26 @@ if (! $esSupervisor) {
         } elseif (str_starts_with($pestana, 'user:')) {
             $base->where('user_id', (int) substr($pestana, 5));
         }
+        if ($esSupervisor && $request->filled('empleado_id')) {
+            $base->where('user_id', $request->integer('empleado_id'));
+        }
 
         $sales = (clone $base)->selectRaw('COALESCE(SUM(total_final), 0) as total, COUNT(*) as cantidad')->first();
         $productQuery = DB::table('venta_items as items')
             ->join('ventas', 'ventas.id', '=', 'items.order_id')
-            ->where('ventas.estado', Order::ESTADO_COMPLETADO)
-            ->whereBetween('ventas.created_at', [$desde, $hasta]);
+            ->where('ventas.estado', Order::ESTADO_COMPLETADO);
         $employeeQuery = Order::query()
             ->selectRaw('user_id, SUM(total_final) as total')
             ->with('user')
-            ->where('estado', Order::ESTADO_COMPLETADO)
-            ->whereBetween('created_at', [$desde, $hasta]);
+            ->where('estado', Order::ESTADO_COMPLETADO);
+        if ($desde) {
+            $productQuery->where('ventas.created_at', '>=', $desde);
+            $employeeQuery->where('created_at', '>=', $desde);
+        }
+        if ($hasta) {
+            $productQuery->where('ventas.created_at', '<=', $hasta);
+            $employeeQuery->where('created_at', '<=', $hasta);
+        }
 
         if (! $esSupervisor) {
             $productQuery->where('ventas.user_id', $usuarioActual->id);
@@ -443,6 +461,11 @@ if (! $esSupervisor) {
             $userId = (int) substr($pestana, 5);
             $productQuery->where('ventas.user_id', $userId);
             $employeeQuery->where('user_id', $userId);
+        }
+        if ($esSupervisor && $request->filled('empleado_id')) {
+            $employeeId = $request->integer('empleado_id');
+            $productQuery->where('ventas.user_id', $employeeId);
+            $employeeQuery->where('user_id', $employeeId);
         }
 
         $productRanks = (clone $productQuery)
@@ -463,8 +486,8 @@ if (! $esSupervisor) {
             ->first();
 
         return [
-            'ventas_semana' => (float) ($sales->total ?? 0),
-            'cantidad_semana' => (int) ($sales->cantidad ?? 0),
+            'ventas_periodo' => (float) ($sales->total ?? 0),
+            'cantidad_periodo' => (int) ($sales->cantidad ?? 0),
             'producto_mas_vendido' => $producto->nombre_producto ?? 'Sin ventas',
             'cantidad_producto' => (int) ($producto->unidades ?? 0),
             'producto_menos_vendido' => $menosVendido->nombre_producto ?? 'Sin ventas',
@@ -488,8 +511,13 @@ if (! $esSupervisor) {
         [$desde, $hasta] = $this->rangoFechas($request);
         $query = DB::table('venta_items as items')
             ->join('ventas', 'ventas.id', '=', 'items.order_id')
-            ->where('ventas.estado', Order::ESTADO_COMPLETADO)
-            ->whereBetween('ventas.created_at', [$desde, $hasta]);
+            ->where('ventas.estado', Order::ESTADO_COMPLETADO);
+        if ($desde) {
+            $query->where('ventas.created_at', '>=', $desde);
+        }
+        if ($hasta) {
+            $query->where('ventas.created_at', '<=', $hasta);
+        }
 
         if (! $esSupervisor) {
             $query->where('ventas.user_id', $usuarioActual->id);
@@ -497,6 +525,9 @@ if (! $esSupervisor) {
             $query->whereIn('ventas.user_id', $idsAdmin);
         } elseif (str_starts_with($pestana, 'user:')) {
             $query->where('ventas.user_id', (int) substr($pestana, 5));
+        }
+        if ($esSupervisor && $request->filled('empleado_id')) {
+            $query->where('ventas.user_id', $request->integer('empleado_id'));
         }
 
         return $query->distinct()->orderBy('items.nombre_producto')->pluck('items.nombre_producto');

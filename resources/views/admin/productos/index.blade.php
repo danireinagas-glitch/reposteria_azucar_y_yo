@@ -77,7 +77,7 @@
                     <table class="table table-bordered table-striped align-middle" id="productsTable">
                         <thead>
                             <tr>
-                                <th>ID</th>
+                                <th>N°</th>
                                 <th>Nombre</th>
                                 <th>Categoría</th>
                                 <th>Precio</th>
@@ -97,7 +97,7 @@
                                 <tr class="js-product-row"
                                     data-category="{{ $categoriaActual }}"
                                     data-name="{{ mb_strtolower($nombreProducto) }}">
-                                    <td>{{ $producto->id }}</td>
+                                    <td>{{ $loop->iteration }}</td>
                                     <td>{{ $nombreProducto }}</td>
                                     <td>
                                         <span class="badge badge-secondary">{{ $categoriaActual }}</span>

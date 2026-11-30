@@ -220,6 +220,11 @@ class EmployeeManagementTest extends TestCase
             ->get(route('admin.usuarios.create'))
             ->assertOk()
             ->assertSee('No hay roles de personal activos')
+            ->assertSee('id="carnet_identidad"', false)
+            ->assertSee('autocomplete="off"', false)
+            ->assertSee('name="nombres"', false)
+            ->assertSee('name="celular"', false)
+            ->assertSee('autocomplete="email"', false)
             ->assertSee('disabled', false);
 
         $this->actingAs($admin)
@@ -328,6 +333,8 @@ class EmployeeManagementTest extends TestCase
             ->assertSee('restablecimiento desde la lista de personal')
             ->assertSee('name="celular"', false)
             ->assertSee('name="carnet_identidad"', false)
+            ->assertSee('autocomplete="off"', false)
+            ->assertSee('autocomplete="email"', false)
             ->assertSee('name="nombres"', false)
             ->assertSee('name="apellido_paterno"', false)
             ->assertSee('name="apellido_materno"', false);

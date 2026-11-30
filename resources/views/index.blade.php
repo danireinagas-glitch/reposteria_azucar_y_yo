@@ -79,11 +79,11 @@
         </div>
         <div class="offcanvas-body d-flex flex-column">
             <nav class="mobile-nav-links" aria-label="Navegación principal">
-                <a class="active" href="{{ url('/') }}" data-bs-dismiss="offcanvas">Inicio</a>
-                <a href="{{ route('catalogo') }}" data-bs-dismiss="offcanvas">Catálogo</a>
-                <a href="#nosotros" data-bs-dismiss="offcanvas">Nosotros</a>
-                <a href="#resenas" data-bs-dismiss="offcanvas">Reseñas</a>
-                <a href="#destacados" data-bs-dismiss="offcanvas">Ofertas</a>
+                <a class="active" href="{{ url('/') }}">Inicio</a>
+                <a href="{{ route('catalogo') }}">Catálogo</a>
+                <a href="#nosotros">Nosotros</a>
+                <a href="#resenas">Reseñas</a>
+                <a href="#destacados">Ofertas</a>
             </nav>
             <div class="mobile-menu-actions">
                 <a href="{{ route('login') }}" class="btn btn-outline-secondary">

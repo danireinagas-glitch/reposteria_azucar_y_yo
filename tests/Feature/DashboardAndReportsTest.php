@@ -146,6 +146,83 @@ class DashboardAndReportsTest extends TestCase
             ->assertSee('Guardar como PDF');
     }
 
+    public function test_reports_default_to_all_dates_and_keep_historical_records_available(): void
+    {
+        $historicalDate = today()->subDays(40)->startOfDay();
+        $sale = $this->createSale($this->employee, 'Venta histórica', 45);
+        $sale->forceFill([
+            'created_at' => $historicalDate,
+            'updated_at' => $historicalDate,
+        ])->save();
+        $this->createSale($this->admin, 'Venta actual', 20);
+
+        Pedido::create([
+            'cliente_nombre' => 'Pedido futuro',
+            'fecha_pedido' => today(),
+            'fecha_entrega' => today()->addDays(30),
+            'total_estimado' => 80,
+            'user_id' => $this->employee->id,
+        ]);
+        Pedido::create([
+            'cliente_nombre' => 'Pedido de otro responsable',
+            'fecha_pedido' => today(),
+            'fecha_entrega' => today()->addDays(30),
+            'total_estimado' => 60,
+            'user_id' => $this->admin->id,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', ['tipo' => 'ventas']))
+            ->assertOk()
+            ->assertSee('Todo el período')
+            ->assertSee('Venta histórica')
+            ->assertSee('Venta actual');
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', [
+                'tipo' => 'ventas',
+                'empleado_id' => $this->employee->id,
+            ]))
+            ->assertOk()
+            ->assertSee('Venta histórica')
+            ->assertDontSee('Venta actual');
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', [
+                'tipo' => 'ventas',
+                'hasta' => today()->subDays(10)->toDateString(),
+            ]))
+            ->assertOk()
+            ->assertSee('Venta histórica')
+            ->assertDontSee('Venta actual');
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', ['tipo' => 'pedidos', 'estado' => Order::ESTADO_COMPLETADO]))
+            ->assertOk()
+            ->assertSee('Todo el período')
+            ->assertSee('Pedido futuro')
+            ->assertSee('Pedido de otro responsable');
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', [
+                'tipo' => 'pedidos',
+                'empleado_id' => $this->employee->id,
+            ]))
+            ->assertOk()
+            ->assertSee('Pedido futuro')
+            ->assertDontSee('Pedido de otro responsable');
+
+        $csv = $this->actingAs($this->admin)
+            ->get(route('admin.reportes.excel', ['tipo' => 'ventas']))
+            ->streamedContent();
+        $this->assertStringContainsString('Venta histórica', $csv);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.imprimir', ['tipo' => 'pedidos']))
+            ->assertOk()
+            ->assertSee('Pedido futuro');
+    }
+
     private function createSale(User $user, string $customer, float $total, string $state = Order::ESTADO_COMPLETADO): Order
     {
         $order = Order::create([

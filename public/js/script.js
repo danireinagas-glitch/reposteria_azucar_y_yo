@@ -1,6 +1,17 @@
 document.addEventListener('DOMContentLoaded', () => {
     init3DScene();
+    initMobileMainMenu();
 });
+
+function initMobileMainMenu() {
+    const menu = document.getElementById('mobileMenu');
+    if (!menu) return;
+
+    const offcanvas = bootstrap.Offcanvas.getOrCreateInstance(menu);
+    menu.querySelectorAll('.mobile-nav-links a').forEach(link => {
+        link.addEventListener('click', () => offcanvas.hide());
+    });
+}
 
 function init3DScene() {
     const canvas = document.getElementById('webgl-canvas');

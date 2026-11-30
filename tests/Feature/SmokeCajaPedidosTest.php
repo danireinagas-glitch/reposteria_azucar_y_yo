@@ -86,6 +86,31 @@ class SmokeCajaPedidosTest extends TestCase
             ->assertSeeInOrder(['Producto 1', 'Producto 2', 'Producto 3']);
     }
 
+    public function test_tabla_de_productos_muestra_numeracion_consecutiva_en_lugar_del_id_real(): void
+    {
+        $admin = $this->admin();
+        $eliminado = Product::create([
+            'nombre' => 'Producto eliminado',
+            'precio' => 10,
+            'stock' => 5,
+        ]);
+        Product::create([
+            'nombre' => 'Tres leches',
+            'precio' => 25,
+            'stock' => 5,
+        ]);
+        Product::create([
+            'nombre' => 'Torta de chocolate',
+            'precio' => 30,
+            'stock' => 5,
+        ]);
+        $eliminado->delete();
+
+        $this->actingAs($admin)->get(route('admin.productos.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['<td>1</td>', 'Tres leches', '<td>2</td>', 'Torta de chocolate'], false);
+    }
+
     public function test_listados_administrativos_de_ventas_ordenan_por_id_ascendente(): void
     {
         $this->seed(RolePermissionSeeder::class);
@@ -112,6 +137,74 @@ class SmokeCajaPedidosTest extends TestCase
         $this->actingAs($admin)->get(route('admin.caja.mis-ventas'))
             ->assertOk()
             ->assertSeeInOrder(array_map(fn (Order $venta) => '#'.$venta->id, $ventas));
+    }
+
+    public function test_ventas_por_responsable_muestra_historico_y_aplica_el_filtro_a_los_indicadores(): void
+    {
+        $admin = $this->admin();
+        $empleado = User::factory()->create(['name' => 'Empleado histórico']);
+
+        $historicalSale = Order::create([
+            'user_id' => $empleado->id,
+            'cliente_nombre' => 'Cliente histórico',
+            'total' => 25,
+            'total_final' => 25,
+            'pago_tipo' => 'efectivo',
+            'estado' => Order::ESTADO_COMPLETADO,
+        ]);
+        $historicalDate = today()->subDays(40)->startOfDay();
+        $historicalSale->forceFill([
+            'created_at' => $historicalDate,
+            'updated_at' => $historicalDate,
+        ])->save();
+        OrderItem::create([
+            'order_id' => $historicalSale->id,
+            'nombre_producto' => 'Producto empleado',
+            'precio' => 25,
+            'cantidad' => 1,
+        ]);
+
+        $otherSale = Order::create([
+            'user_id' => $admin->id,
+            'cliente_nombre' => 'Cliente otro responsable',
+            'total' => 90,
+            'total_final' => 90,
+            'pago_tipo' => 'efectivo',
+            'estado' => Order::ESTADO_COMPLETADO,
+        ]);
+        OrderItem::create([
+            'order_id' => $otherSale->id,
+            'nombre_producto' => 'Producto administrador',
+            'precio' => 90,
+            'cantidad' => 1,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.ventas.index'))
+            ->assertOk()
+            ->assertSee('Cliente histórico')
+            ->assertSee('Todo el período');
+
+        $this->actingAs($admin)->get(route('admin.ventas.index', [
+            'pestana' => 'todos',
+            'empleado_id' => $empleado->id,
+        ]))
+            ->assertOk()
+            ->assertSee('Cliente histórico')
+            ->assertDontSee('Cliente otro responsable')
+            ->assertSee('Producto empleado')
+            ->assertDontSee('Producto administrador')
+            ->assertSee('Bs. 25.00')
+            ->assertDontSee('Bs. 115.00');
+
+        $this->actingAs($admin)->get(route('admin.ventas.index', [
+            'pestana' => 'todos',
+            'periodo' => 'personalizado',
+            'desde' => today()->subDay()->toDateString(),
+            'hasta' => today()->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('Cliente otro responsable')
+            ->assertDontSee('Cliente histórico');
     }
 
     public function test_la_venta_se_registra_y_la_ficha_se_puede_imprimir(): void
