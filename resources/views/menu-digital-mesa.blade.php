@@ -135,6 +135,13 @@
             white-space: nowrap;
         }
 
+        .stock-label {
+            display: block;
+            margin: 0 0 .45rem;
+            color: #d3c3cf;
+            font-size: .82rem;
+        }
+
         .add.btn {
             flex: 0 0 auto;
             border-color: var(--gold);
@@ -320,6 +327,7 @@
                         <div class="product-body card-body">
                             <h2 class="card-title">{{ $producto->nombre }}</h2>
                             <p class="card-text">{{ $producto->descripcion ?: 'Preparado artesanalmente en Azúcar y Yo.' }}</p>
+                            <small class="stock-label" data-stock-label="{{ $producto->id }}"></small>
                             <div class="price-row">
                                 <span class="price">Bs. {{ number_format((float) $producto->precio, 2, ',', '.') }}</span>
                                 <button type="button" class="add btn btn-warning" data-add="{{ $producto->id }}">Añadir +</button>
@@ -368,6 +376,7 @@
                 const quantity = [...cart.values()].reduce((sum, item) => sum + item.cantidad, 0);
                 const total = [...cart.values()].reduce((sum, item) => sum + byId.get(item.id).price * item.cantidad, 0);
                 const hasUnavailableProduct = [...cart.values()].some(item => !byId.get(item.id).available);
+                const hasQuantityOverStock = [...cart.values()].some(item => item.cantidad > byId.get(item.id).stock);
                 summary.textContent = quantity
                     ? `${quantity} producto(s) · Total referencial Bs. ${formatter.format(total)}`
                     : 'Tu selección está vacía';
@@ -403,6 +412,7 @@
                         increase.type = 'button';
                         increase.textContent = '+';
                         increase.setAttribute('aria-label', `Añadir una unidad de ${product.name}`);
+                        increase.disabled = item.cantidad >= product.stock;
                         increase.addEventListener('click', () => changeQuantity(item.id, 1));
                         actions.append(decrease, amount, increase);
                     } else {
@@ -435,13 +445,28 @@
                     cartItems.append(row);
                 });
                 document.querySelectorAll('[data-add]').forEach(button => {
-                    const item = cart.get(String(button.dataset.add));
-                    button.textContent = item ? `Añadido (${item.cantidad})` : 'Añadir +';
+                    const id = String(button.dataset.add);
+                    const item = cart.get(id);
+                    const product = byId.get(id);
+                    button.textContent = product.stock === 0
+                        ? 'Agotado'
+                        : item ? `Añadido (${item.cantidad})` : 'Añadir +';
+                    button.disabled = !product.available || (item?.cantidad || 0) >= product.stock;
                 });
-                callButton.disabled = quantity === 0 || hasUnavailableProduct;
+                document.querySelectorAll('[data-stock-label]').forEach(label => {
+                    const product = byId.get(String(label.dataset.stockLabel));
+                    label.textContent = product.stock > 0
+                        ? `Disponibles: ${product.stock}`
+                        : 'Agotado';
+                });
+                callButton.disabled = quantity === 0 || hasUnavailableProduct || hasQuantityOverStock;
                 if (hasUnavailableProduct) {
                     feedback.textContent = 'Quita de la selección los productos que ya no están disponibles para poder actualizar el pedido.';
+                } else if (hasQuantityOverStock) {
+                    feedback.textContent = 'Reduce las cantidades seleccionadas para que no superen las existencias disponibles.';
                 } else if (feedback.textContent.startsWith('Quita de la selección')) {
+                    feedback.textContent = '';
+                } else if (feedback.textContent.startsWith('Reduce las cantidades')) {
                     feedback.textContent = '';
                 }
                 callButton.textContent = initialItems.length ? 'Actualizar pedido y llamar mesero' : 'Llamar mesero';
@@ -450,12 +475,10 @@
             const changeQuantity = (id, difference) => {
                 const item = cart.get(id);
                 if (!item) return;
-                item.cantidad += difference;
+                const product = byId.get(id);
+                item.cantidad = Math.min(product.stock, item.cantidad + difference);
                 if (item.cantidad <= 0) {
                     cart.delete(id);
-                }
-                if (item.cantidad > 50) {
-                    item.cantidad = 50;
                 }
                 render();
             };
@@ -469,10 +492,10 @@
 
             document.querySelectorAll('[data-add]').forEach(button => button.addEventListener('click', () => {
                 const id = String(button.dataset.add);
+                const product = byId.get(id);
                 const current = cart.get(id) || { id, cantidad: 0, observacion: '' };
-                current.cantidad = Math.min(50, current.cantidad + 1);
+                current.cantidad = Math.min(product.stock, current.cantidad + 1);
                 cart.set(id, current);
-                button.textContent = `Añadido (${current.cantidad})`;
                 render();
             }));
 

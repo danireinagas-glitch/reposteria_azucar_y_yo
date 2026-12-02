@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -45,7 +46,7 @@ class MesaOrdersTest extends TestCase
         ]);
         $this->mesa = Mesa::create([
             'nombre' => 'Mesa 1',
-            'qr_token' => (string) \Illuminate\Support\Str::uuid(),
+            'qr_token' => (string) Str::uuid(),
             'activa' => true,
         ]);
     }
@@ -309,6 +310,67 @@ class MesaOrdersTest extends TestCase
         $this->assertCount(2, $pedido->items);
         $this->assertSame(10, $this->product->fresh()->stock);
         $this->assertSame(6, $extraProduct->fresh()->stock);
+    }
+
+    public function test_table_menu_shows_remaining_stock_and_rejects_quantities_reserved_by_open_orders(): void
+    {
+        $mesaDos = Mesa::create([
+            'nombre' => 'Mesa 2',
+            'qr_token' => (string) Str::uuid(),
+            'activa' => true,
+        ]);
+        $mesaTres = Mesa::create([
+            'nombre' => 'Mesa 3',
+            'qr_token' => (string) Str::uuid(),
+            'activa' => true,
+        ]);
+
+        $this->withCookie(config('session.cookie'), str_repeat('b', 40))
+            ->postJson(route('menu.mesa.solicitar', $mesaDos->qr_token), [
+                'items' => [['id' => $this->product->id, 'cantidad' => 3]],
+            ])
+            ->assertCreated();
+
+        $pedidoEnCaja = $mesaDos->pedidos()->sole();
+        $this->actingAs($this->mesero)
+            ->patch(route('admin.mesas.pedidos.enviar-caja', $pedidoEnCaja))
+            ->assertRedirect();
+
+        $this->withCookie(config('session.cookie'), str_repeat('c', 40))
+            ->postJson(route('menu.mesa.solicitar', $mesaTres->qr_token), [
+                'items' => [['id' => $this->product->id, 'cantidad' => 3]],
+            ])
+            ->assertCreated();
+
+        $this->withCookie(config('session.cookie'), str_repeat('a', 40))
+            ->get(route('menu', ['mesa' => $this->mesa->qr_token]))
+            ->assertOk()
+            ->assertSee('"stock":4', false)
+            ->assertSee('"available":true', false);
+
+        $this->postJson(route('menu.mesa.solicitar', $this->mesa->qr_token), [
+            'items' => [['id' => $this->product->id, 'cantidad' => 5]],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.cantidad');
+
+        $this->postJson(route('menu.mesa.solicitar', $this->mesa->qr_token), [
+            'items' => [['id' => $this->product->id, 'cantidad' => 4]],
+        ])->assertCreated();
+
+        $this->assertSame(10, $this->product->fresh()->stock);
+        $this->assertSame(3, $pedidoEnCaja->fresh()->items()->sole()->cantidad);
+    }
+
+    public function test_table_orders_can_request_more_than_fifty_units_when_stock_allows_it(): void
+    {
+        $this->product->update(['stock' => 75]);
+
+        $this->postJson(route('menu.mesa.solicitar', $this->mesa->qr_token), [
+            'items' => [['id' => $this->product->id, 'cantidad' => 60]],
+        ])->assertCreated();
+
+        $this->assertSame(60, MesaPedido::sole()->items()->sole()->cantidad);
+        $this->assertSame(75, $this->product->fresh()->stock);
     }
 
     public function test_different_customers_create_separate_calls_visible_to_the_waiter(): void

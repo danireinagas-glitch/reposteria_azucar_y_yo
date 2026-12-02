@@ -47,12 +47,31 @@ class MenuPublicController extends Controller
             ->with('items')
             ->latest('id')
             ->first();
+        $reservas = DB::table('mesa_pedido_items')
+            ->join('mesa_pedidos', 'mesa_pedido_items.mesa_pedido_id', '=', 'mesa_pedidos.id')
+            ->whereIn('mesa_pedidos.estado', [MesaPedido::ESTADO_PENDIENTE_MESERO, MesaPedido::ESTADO_EN_CAJA])
+            ->whereNotNull('mesa_pedido_items.product_id')
+            ->select('mesa_pedido_items.product_id', DB::raw('SUM(mesa_pedido_items.cantidad) as cantidad'))
+            ->groupBy('mesa_pedido_items.product_id')
+            ->pluck('cantidad', 'product_id');
+        $cantidadesPedidoEditable = $pedidoAbierto?->estado === MesaPedido::ESTADO_PENDIENTE_MESERO
+            ? $pedidoAbierto->items->groupBy('product_id')->map->sum('cantidad')
+            : collect();
         $menuProducts = $productos->map(fn (Product $product) => [
             'id' => $product->id,
             'name' => $product->nombre,
             'price' => (float) $product->precio,
-            'available' => true,
-        ])->keyBy(fn (array $product) => (string) $product['id']);
+            'stock' => max(
+                0,
+                (int) $product->stock
+                    - (int) $reservas->get($product->id, 0)
+                    + (int) $cantidadesPedidoEditable->get($product->id, 0)
+            ),
+        ])->map(function (array $product): array {
+            $product['available'] = $product['stock'] > 0;
+
+            return $product;
+        })->keyBy(fn (array $product) => (string) $product['id']);
         $pedidoItems = $pedidoAbierto?->estado === MesaPedido::ESTADO_PENDIENTE_MESERO
             ? $pedidoAbierto->items->map(fn ($item) => [
                 'id' => (string) $item->product_id,
@@ -70,6 +89,7 @@ class MenuPublicController extends Controller
                 'id' => $item['id'],
                 'name' => $item['name'],
                 'price' => $item['price'],
+                'stock' => 0,
                 'available' => false,
             ]);
         $menuProducts = $menuProducts->union($unavailablePedidoProducts);
@@ -125,7 +145,7 @@ class MenuPublicController extends Controller
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.id' => ['required', 'integer', 'distinct', 'exists:products,id'],
-            'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:50'],
+            'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.observacion' => ['nullable', 'string', 'max:500'],
             'observaciones' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -155,7 +175,14 @@ class MenuPublicController extends Controller
             }
 
             $ids = collect($data['items'])->pluck('id')->map(fn ($id) => (int) $id)->all();
-            $products = Product::query()->whereIn('id', $ids)->lockForUpdate()->get()->keyBy('id');
+            $products = Product::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $reservas = DB::table('mesa_pedido_items')
+                ->join('mesa_pedidos', 'mesa_pedido_items.mesa_pedido_id', '=', 'mesa_pedidos.id')
+                ->whereIn('mesa_pedidos.estado', [MesaPedido::ESTADO_PENDIENTE_MESERO, MesaPedido::ESTADO_EN_CAJA])
+                ->whereIn('mesa_pedido_items.product_id', $ids)
+                ->select('mesa_pedido_items.product_id', DB::raw('SUM(mesa_pedido_items.cantidad) as cantidad'))
+                ->groupBy('mesa_pedido_items.product_id')
+                ->pluck('cantidad', 'product_id');
             $total = $esNuevoEnvio ? (float) $pedido->total : 0;
             foreach ($data['items'] as $index => $item) {
                 $product = $products->get((int) $item['id']);
@@ -166,6 +193,13 @@ class MenuPublicController extends Controller
                 }
 
                 $quantity = (int) $item['cantidad'];
+                $availableQuantity = max(0, (int) $product->stock - (int) $reservas->get($product->id, 0));
+                if ($quantity > $availableQuantity) {
+                    throw ValidationException::withMessages([
+                        "items.$index.cantidad" => 'Solo quedan '.$availableQuantity.' unidades disponibles de "'.$product->nombre.'".',
+                    ]);
+                }
+
                 $price = round((float) $product->precio, 2);
                 $total += $price * $quantity;
                 $pedido->items()->create([
@@ -203,5 +237,4 @@ class MenuPublicController extends Controller
             'estado' => $pedido->estado_label,
         ], 201);
     }
-
 }
